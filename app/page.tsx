@@ -28,6 +28,7 @@ export default function Page() {
 
       if (!gtag) return
 
+      // التتبع العام للتواصل
       gtag('event', 'contact_click', {
         send_to: 'G-9HVBF79HEW',
         method,
@@ -35,6 +36,19 @@ export default function Page() {
         transport_type: 'beacon',
       })
 
+      // تتبع الاتصال والواتساب بشكل منفصل
+      gtag(
+        'event',
+        method === 'phone' ? 'phone_click' : 'whatsapp_click',
+        {
+          send_to: 'G-9HVBF79HEW',
+          method,
+          source,
+          transport_type: 'beacon',
+        }
+      )
+
+      // تتبع Google Ads
       const adsId = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID
       const label =
         method === 'phone'
@@ -52,6 +66,8 @@ export default function Page() {
       const target = event.target as Element | null
       const link = target?.closest?.('a[href]')
       const href = link?.getAttribute('href')?.trim() || ''
+
+      if (!href) return
 
       if (href.toLowerCase().startsWith('tel:')) {
         trackContact('phone', 'link')
@@ -72,7 +88,7 @@ export default function Page() {
           trackContact('whatsapp', 'link')
         }
       } catch {
-        // Ignore invalid links.
+        // تجاهل الروابط غير الصالحة
       }
     }
 
