@@ -16,6 +16,35 @@ export default function Page() {
     const doc = iframeRef.current?.contentDocument
     if (!doc) return
 
+    // توجيه الاتصال المباشر إلى جوال الواتساب
+    function fixPhoneLink(link: HTMLAnchorElement) {
+      link.setAttribute('href', 'tel:+966560047407')
+      link.setAttribute('target', '_top')
+
+      // تحديث الرقم الظاهر مع الحفاظ على التصميم والأيقونات
+      const walker = doc!.createTreeWalker(
+        link,
+        NodeFilter.SHOW_TEXT
+      )
+
+      let node = walker.nextNode()
+
+      while (node) {
+        if (node.textContent?.includes('+966 12 511 8682')) {
+          node.textContent = node.textContent.replace(
+            '+966 12 511 8682',
+            '+966 56 004 7407'
+          )
+        }
+
+        node = walker.nextNode()
+      }
+    }
+
+    // إصلاح جميع روابط الاتصال عند تحميل الصفحة
+    doc.querySelectorAll<HTMLAnchorElement>('a[href^="tel:"]')
+      .forEach(fixPhoneLink)
+
     function trackContact(
       method: 'phone' | 'whatsapp',
       source: 'link' | 'consultation_form'
@@ -28,7 +57,6 @@ export default function Page() {
 
       if (!gtag) return
 
-      // التتبع العام للتواصل
       gtag('event', 'contact_click', {
         send_to: 'G-9HVBF79HEW',
         method,
@@ -36,7 +64,6 @@ export default function Page() {
         transport_type: 'beacon',
       })
 
-      // تتبع الاتصال والواتساب بشكل منفصل
       gtag(
         'event',
         method === 'phone' ? 'phone_click' : 'whatsapp_click',
@@ -48,7 +75,6 @@ export default function Page() {
         }
       )
 
-      // تتبع Google Ads
       const adsId = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID
       const label =
         method === 'phone'
@@ -64,13 +90,17 @@ export default function Page() {
 
     function handleClick(event: Event) {
       const target = event.target as Element | null
-      const link = target?.closest?.('a[href]')
+      const link = target?.closest<HTMLAnchorElement>('a[href]')
       const href = link?.getAttribute('href')?.trim() || ''
 
-      if (!href) return
+      if (!link || !href) return
 
       if (href.toLowerCase().startsWith('tel:')) {
+        // إصلاح الرابط قبل فتح تطبيق الاتصال
+        fixPhoneLink(link)
         trackContact('phone', 'link')
+
+        // السماح للجوال بفتح تطبيق الاتصال مباشرة
         return
       }
 
