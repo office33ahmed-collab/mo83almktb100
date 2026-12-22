@@ -6,6 +6,16 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: '/',
+          destination: '/law-firm.html',
+        },
+      ],
+    }
+  },
 }
 
 export default nextConfig
