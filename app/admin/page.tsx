@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, ArrowDownLeft, ArrowUpLeft, Bell, BriefcaseBusiness, CalendarDays,
   CheckCircle2, ChevronLeft, CircleAlert, Clock3, FileText, LayoutDashboard,
@@ -28,11 +28,7 @@ const agents = [
   { name: 'وكيل الموارد البشرية', desc: 'الموظفون والمهام والتقارير', status: 'قيد التجهيز', color: 'cyan' },
 ]
 
-const tasks = [
-  { title: 'مراجعة طلب عميل جديد', owner: 'وكيل خدمة العملاء', priority: 'عادية', state: 'بانتظار الربط' },
-  { title: 'تصنيف البريد الوارد', owner: 'وكيل السكرتارية', priority: 'مرتفعة', state: 'بانتظار الربط' },
-  { title: 'إعداد مسودة تقرير أسبوعي', owner: 'سلطان', priority: 'عادية', state: 'تصوري' },
-]
+type Task = { id: string; title: string; owner: string; priority: string; status: string; state?: string }
 
 const staff = [
   { name: 'أحمد الأحمد', role: 'الإدارة والتسويق واستقبال العملاء', initials: 'أح' },
@@ -44,7 +40,46 @@ export default function SultanDashboard() {
   const [section, setSection] = useState<Section>('overview')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [notice, setNotice] = useState('هذه نسخة تجريبية ببيانات افتراضية؛ لم يتم ربط البريد أو واتساب أو بيانات العملاء بعد.')
+  const [notice, setNotice] = useState('يجري التحقق من اتصال قاعدة البيانات.')
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [taskTitle, setTaskTitle] = useState('')
+  const [taskOwner, setTaskOwner] = useState('سلطان')
+  const [taskPriority, setTaskPriority] = useState('عادية')
+  const [savingTask, setSavingTask] = useState(false)
+  const [databaseReady, setDatabaseReady] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/admin/tasks', { cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'تعذر الاتصال بقاعدة البيانات')
+        setTasks(data.tasks || [])
+        setDatabaseReady(true)
+        setNotice('قاعدة البيانات متصلة. المهام تُحفظ وتُسترجع مباشرة.')
+      })
+      .catch(() => {
+        setDatabaseReady(false)
+        setNotice('قاعدة البيانات لم تُربط بعد. أضف متغيرات Supabase في Vercel وشغّل ترحيل قاعدة البيانات.')
+      })
+  }, [])
+
+  async function addTask() {
+    if (taskTitle.trim().length < 2 || savingTask) return
+    setSavingTask(true)
+    try {
+      const response = await fetch('/api/admin/tasks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: taskTitle, owner: taskOwner, priority: taskPriority }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'تعذر حفظ المهمة')
+      setTasks((current) => [data.task, ...current])
+      setTaskTitle('')
+      setNotice('تم حفظ المهمة في قاعدة البيانات بنجاح.')
+    } catch {
+      setNotice('تعذر حفظ المهمة. تحقق من إعدادات قاعدة البيانات ثم أعد المحاولة.')
+    } finally { setSavingTask(false) }
+  }
 
   const activeTitle = nav.find((item) => item.id === section)?.label ?? 'الرئيسية'
   const filteredTasks = useMemo(
@@ -124,7 +159,7 @@ export default function SultanDashboard() {
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Metric icon={Bot} label="الوكلاء المخطط لهم" value="6" foot="بانتظار البناء والربط" tone="amber"/>
                 <Metric icon={Users} label="الموظفون" value="3" foot="ضمن الهيكل الحالي" tone="blue"/>
-                <Metric icon={ClipboardList} label="المهام التجريبية" value="3" foot="بيانات توضيحية فقط" tone="violet"/>
+                <Metric icon={ClipboardList} label="المهام التجريبية" value={String(tasks.length)} foot="مهام محفوظة في قاعدة البيانات" tone="violet"/>
                 <Metric icon={ShieldCheck} label="الموافقات" value="0" foot="لا توجد طلبات فعلية" tone="emerald"/>
               </div>
               <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
@@ -137,14 +172,14 @@ export default function SultanDashboard() {
                   <Channel icon={BriefcaseBusiness} title="موقع المكتب" detail="طلبات الاستشارات والعملاء" state="موجود – يحتاج تكامل"/>
                 </Panel>
               </div>
-              <Panel title="متابعة المهام" subtitle="أمثلة توضيحية لسير العمل" action="كل المهام" onAction={() => selectSection('tasks')}>
+              <Panel title="متابعة المهام" subtitle="المهام المسجلة فعلياً" action="كل المهام" onAction={() => selectSection('tasks')}>
                 <TaskTable items={tasks.slice(0,3)}/>
               </Panel>
             </>}
 
             {section === 'agents' && <Panel title="الوكلاء الذكيون" subtitle="الأدوار المستهدفة ضمن الهيكل التنفيذي"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{agents.map((agent) => <AgentTile key={agent.name} {...agent}/>)}</div></Panel>}
             {section === 'team' && <Panel title="فريق المكتب" subtitle="الأسماء والمسؤوليات المسجلة في تصور المشروع"><div className="grid gap-3 md:grid-cols-3">{staff.map((person) => <div key={person.name} className="rounded-2xl border border-slate-200 p-5"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 font-bold text-slate-700">{person.initials}</div><div className="mt-4 font-bold">{person.name}</div><div className="mt-1 text-sm leading-6 text-slate-500">{person.role}</div><div className="mt-4 text-xs text-amber-700">بانتظار ربط حساب الموظف</div></div>)}</div></Panel>}
-            {section === 'tasks' && <Panel title="إدارة المهام" subtitle="بيانات افتراضية لتوضيح لوحة المتابعة"><div className="mb-4 flex max-w-sm items-center gap-2 rounded-xl border border-slate-200 px-3"><Search size={17} className="text-slate-400"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن مهمة أو مسؤول..." className="w-full bg-transparent py-3 text-sm outline-none"/></div><TaskTable items={filteredTasks}/></Panel>}
+            {section === 'tasks' && <Panel title="إدارة المهام" subtitle="إنشاء المهام وحفظها في قاعدة البيانات"><div className="mb-5 grid gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[2fr_1fr_1fr_auto]"><input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="اكتب عنوان المهمة..." className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none"/><input value={taskOwner} onChange={(e) => setTaskOwner(e.target.value)} placeholder="المسؤول" className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none"/><select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm"><option>منخفضة</option><option>عادية</option><option>مرتفعة</option><option>عاجلة</option></select><button onClick={addTask} disabled={!databaseReady || savingTask || taskTitle.trim().length < 2} className="rounded-xl bg-[#172337] px-5 py-3 text-sm font-bold text-white disabled:opacity-40">{savingTask ? 'جارٍ الحفظ...' : 'إضافة المهمة'}</button></div><div className="mb-4 flex max-w-sm items-center gap-2 rounded-xl border border-slate-200 px-3"><Search size={17} className="text-slate-400"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن مهمة أو مسؤول..." className="w-full bg-transparent py-3 text-sm outline-none"/></div><TaskTable items={filteredTasks}/></Panel>}
             {section === 'communications' && <Panel title="مركز التواصل" subtitle="قنوات المكتب التي ستدار من خلال سلطان"><div className="grid gap-4 md:grid-cols-3"><ChannelCard icon={Mail} title="البريد الإلكتروني" detail="ربط صندوق بريد المكتب، قراءة الرسائل، تصنيفها، إعداد المسودات والإرسال وفق الصلاحيات."/><ChannelCard icon={MessageCircle} title="WhatsApp Business" detail="ربط منصة واتساب الرسمية لاستقبال رسائل العملاء وإدارة المحادثات والتحويل للموظف المختص."/><ChannelCard icon={BriefcaseBusiness} title="الموقع الإلكتروني" detail="استقبال نماذج طلب الاستشارة وإضافتها إلى سجل العملاء والمهام."/></div></Panel>}
             {section === 'approvals' && <Panel title="مركز الموافقات" subtitle="القرارات التي يجب أن تبقى تحت اعتمادك"><div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center"><ShieldCheck className="mx-auto text-slate-300" size={36}/><div className="mt-3 font-bold">لا توجد موافقات معلقة</div><p className="mt-2 text-sm text-slate-500">ستظهر هنا مسودات المذكرات والالتزامات والتسويات والقرارات الحساسة قبل اعتمادها.</p></div></Panel>}
 
@@ -182,7 +217,7 @@ function ChannelCard({ icon: Icon, title, detail }: { icon: typeof Mail; title: 
   return <div className="rounded-2xl border border-slate-200 p-5"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><Icon size={21}/></div><h4 className="mt-4 font-bold">{title}</h4><p className="mt-2 text-sm leading-7 text-slate-500">{detail}</p><div className="mt-5 inline-flex items-center gap-2 text-xs font-semibold text-amber-700"><Clock3 size={14}/> يتطلب إعداد التكامل</div></div>
 }
 
-function TaskTable({ items }: { items: { title: string; owner: string; priority: string; state: string }[] }) {
+function TaskTable({ items }: { items: { id?: string; title: string; owner: string; priority: string; status?: string; state?: string }[] }) {
   if (!items.length) return <div className="py-8 text-center text-sm text-slate-400">لا توجد نتائج مطابقة.</div>
-  return <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead><tr className="border-b border-slate-100 text-xs text-slate-400"><th className="pb-3 font-medium">المهمة</th><th className="pb-3 font-medium">المسؤول</th><th className="pb-3 font-medium">الأولوية</th><th className="pb-3 font-medium">الحالة</th></tr></thead><tbody>{items.map((item) => <tr key={item.title} className="border-b border-slate-50 last:border-0"><td className="py-4 font-semibold text-slate-700">{item.title}</td><td className="py-4 text-slate-500">{item.owner}</td><td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs ${item.priority === 'مرتفعة' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{item.priority}</span></td><td className="py-4 text-xs text-amber-700">{item.state}</td></tr>)}</tbody></table></div>
+  return <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead><tr className="border-b border-slate-100 text-xs text-slate-400"><th className="pb-3 font-medium">المهمة</th><th className="pb-3 font-medium">المسؤول</th><th className="pb-3 font-medium">الأولوية</th><th className="pb-3 font-medium">الحالة</th></tr></thead><tbody>{items.map((item) => <tr key={item.id ?? item.title} className="border-b border-slate-50 last:border-0"><td className="py-4 font-semibold text-slate-700">{item.title}</td><td className="py-4 text-slate-500">{item.owner}</td><td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs ${item.priority === 'مرتفعة' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{item.priority}</span></td><td className="py-4 text-xs text-amber-700">{item.status ?? item.state ?? 'جديدة'}</td></tr>)}</tbody></table></div>
 }
