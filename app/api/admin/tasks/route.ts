@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const settings = config()
   if (!settings) return NextResponse.json({ error: 'database_not_configured' }, { status: 503 })
-  const response = await fetch(`${settings.url}/rest/v1/sultan_tasks?select=id,title,owner,priority,status,due_date,created_at&order=created_at.desc`, {
+  const response = await fetch(`${settings.url}/rest/v1/sultan_tasks?select=id,title,owner,priority,status,created_at&order=created_at.desc`, {
     headers: { apikey: settings.key, Authorization: `Bearer ${settings.key}` },
     cache: 'no-store',
   })
