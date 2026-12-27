@@ -11,7 +11,7 @@ const nextConfig = {
       beforeFiles: [
         {
           source: '/',
-          destination: '/law-firm.html',
+          destination: '/admin',
         },
       ],
     }
