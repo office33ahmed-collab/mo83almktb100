@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isValidAdminSession, SULTAN_COOKIE } from '@/lib/sultan-auth'
 
 export const runtime = 'nodejs'
+
+function authorized(request: NextRequest) {
+  return isValidAdminSession(request.cookies.get(SULTAN_COOKIE)?.value)
+}
 
 function config() {
   const url = process.env.SUPABASE_URL
@@ -9,7 +14,8 @@ function config() {
   return { url: url.replace(/\/$/, ''), key }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (!authorized(request)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const settings = config()
   if (!settings) return NextResponse.json({ error: 'database_not_configured' }, { status: 503 })
   const response = await fetch(`${settings.url}/rest/v1/sultan_tasks?select=id,title,owner,priority,status,due_date,created_at&order=created_at.desc`, {
@@ -17,10 +23,11 @@ export async function GET() {
     cache: 'no-store',
   })
   if (!response.ok) return NextResponse.json({ error: 'database_read_failed' }, { status: 502 })
-  return NextResponse.json({ tasks: await response.json() })
+  return NextResponse.json({ tasks: await response.json() }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(request: NextRequest) {
+  if (!authorized(request)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const settings = config()
   if (!settings) return NextResponse.json({ error: 'database_not_configured' }, { status: 503 })
 
@@ -47,5 +54,5 @@ export async function POST(request: NextRequest) {
   })
   if (!response.ok) return NextResponse.json({ error: 'database_write_failed' }, { status: 502 })
   const rows = await response.json()
-  return NextResponse.json({ task: rows[0] }, { status: 201 })
+  return NextResponse.json({ task: rows[0] }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
 }
