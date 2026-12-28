@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isValidAdminSession, SULTAN_COOKIE } from '@/lib/sultan-auth'
 
 export const runtime = 'nodejs'
-export const maxDuration = 60
+export const maxDuration = 120
 
 const SYSTEM_PROMPT = `أنت الوكيل القانوني المساعد في منصة سلطان التابعة لمكتب محاماة في المملكة العربية السعودية.
 مهمتك تحليل النصوص والمستندات التي يقدمها المدير العام، واستخراج الوقائع والطلبات والمسائل القانونية والمخاطر، واقتراح مسودات أولية باللغة العربية القانونية الواضحة.
@@ -19,68 +19,55 @@ export async function POST(request: NextRequest) {
   if (!isValidAdminSession(request.cookies.get(SULTAN_COOKIE)?.value)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
-  const apiKey = process.env.GEMINI_API_KEY
-  if (!apiKey) return NextResponse.json({ error: 'agent_not_configured' }, { status: 503 })
 
-  let form: FormData
-  try { form = await request.formData() } catch {
+  let body: { task?: unknown; content?: unknown }
+  try { body = await request.json() } catch {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
   }
-  const taskValue = form.get('task')
-  const contentValue = form.get('content')
-  const fileValue = form.get('file')
-  const task = typeof taskValue === 'string' ? taskValue.trim() : ''
-  const content = typeof contentValue === 'string' ? contentValue.trim() : ''
-  const file = fileValue instanceof File && fileValue.size > 0 ? fileValue : null
+  const task = typeof body.task === 'string' ? body.task.trim() : ''
+  const content = typeof body.content === 'string' ? body.content.trim() : ''
 
   if (!task || task.length > 120) return NextResponse.json({ error: 'invalid_task' }, { status: 400 })
-  if (content.length > 30000) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
-  if (content.length < 20 && !file) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
-
-  const parts: Array<Record<string, unknown>> = [{
-    text: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content || 'يرجى تحليل ملف PDF المرفق واستخراج محتواه ووقائعه.'}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.`
-  }]
-  if (file) {
-    const validName = file.name.toLowerCase().endsWith('.pdf')
-    const validType = file.type === 'application/pdf'
-    if ((!validName && !validType) || file.size > 4 * 1024 * 1024) {
-      return NextResponse.json({ error: 'invalid_file' }, { status: 400 })
-    }
-    const bytes = Buffer.from(await file.arrayBuffer())
-    if (bytes.subarray(0, 5).toString() !== '%PDF-') {
-      return NextResponse.json({ error: 'invalid_file' }, { status: 400 })
-    }
-    parts.push({ inline_data: { mime_type: 'application/pdf', data: bytes.toString('base64') } })
+  if (content.length < 20 || content.length > 30000) {
+    return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
   }
+
+  // Ollama must run on the same computer as this Next.js server.
+  // For local use, the default endpoint is http://127.0.0.1:11434.
+  const baseUrl = (process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/$/, '')
+  const model = process.env.OLLAMA_MODEL || 'qwen2.5:7b'
 
   let response: Response
   try {
-    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.SULTAN_LEGAL_MODEL || 'gemini-3.8-flash'}:generateContent`, {
+    response = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
-      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
+        model,
+        stream: false,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
+        ],
+        options: { temperature: 0.2, num_ctx: 12000 },
       }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(110000),
     })
   } catch (error) {
-    console.error('Sultan Gemini connection error', error)
-    return NextResponse.json({ error: 'agent_provider_failed' }, { status: 502 })
+    console.error('Sultan Ollama connection error', error)
+    return NextResponse.json({ error: 'ollama_unavailable' }, { status: 503 })
   }
+
   if (!response.ok) {
     const detail = await response.text()
-    console.error('Sultan Gemini provider error', response.status, detail.slice(0, 1000))
-    const code = response.status === 429 ? 'agent_rate_limited' : response.status === 403 ? 'agent_access_denied' : 'agent_provider_failed'
-    return NextResponse.json({ error: code }, { status: 502 })
+    console.error('Sultan Ollama provider error', response.status, detail.slice(0, 1000))
+    return NextResponse.json({ error: 'ollama_provider_failed' }, { status: 502 })
   }
+
   const data = await response.json()
-  const result = (data.candidates?.[0]?.content?.parts || [])
-    .map((part: { text?: string }) => part.text || '')
-    .join('\n')
-  if (!result.trim()) {
-    return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
-  }
-  return NextResponse.json({ result, model: data.modelVersion || process.env.SULTAN_LEGAL_MODEL || 'gemini-3.8-flash' }, { headers: { 'Cache-Control': 'no-store' } })
+  const result = typeof data.message?.content === 'string' ? data.message.content : ''
+  if (!result.trim()) return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
+
+  return NextResponse.json({ result, model: data.model || model }, { headers: { 'Cache-Control': 'no-store' } })
 }
