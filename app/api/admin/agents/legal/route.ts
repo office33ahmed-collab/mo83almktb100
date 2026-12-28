@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
 
   // Process long documents in ordered sections so the model does not silently truncate
   // the input or spend its entire output budget on the first pages.
-  const chunkSize = 5200
+  const chunkSize = 9000
   const chunks: string[] = []
   for (let offset = 0; offset < content.length; offset += chunkSize) {
     chunks.push(content.slice(offset, offset + chunkSize))
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
             { role: 'user', content: `المهمة المطلوبة: ${task}
 
 هذه هي القطعة ${index + 1} من ${chunks.length} من المستند الأصلي، ويجب معالجة جميع القطع بالترتيب.
-تعليمات مهمة: ${chunks.length > 1 ? 'عالج هذه القطعة وحدها ولا تحاول تلخيص المستند كله. إذا كانت المهمة إعادة صياغة أو ترجمة، فأعد صياغة كل النص الموجود في هذه القطعة دون إسقاط فقرات أو بنود، وحافظ على أرقام البنود وترتيبها. لا تكتب خاتمة عامة قبل القطعة الأخيرة.' : 'عالج النص كاملاً ولا تسقط أي جزء.'}
+تعليمات مهمة: ${task.includes('إعادة صياغة') || task.includes('ترجمة') ? 'هذه مهمة إعادة صياغة كاملة وليست تلخيصاً. أعد كتابة جميع الجمل والبنود الواردة في هذه القطعة دون حذف أو اختصار، وحافظ على ترتيبها وأرقامها وأسماء الأطراف والمبالغ والتواريخ. لا تضف بنوداً غير موجودة.' : chunks.length > 1 ? 'عالج هذه القطعة وحدها ولا تحاول تلخيص المستند كله. حافظ على أرقام البنود وترتيبها ولا تكتب خاتمة عامة قبل القطعة الأخيرة.' : 'عالج النص كاملاً ولا تسقط أي جزء.'}
 
 النص:
 ${chunks[index]}` },
