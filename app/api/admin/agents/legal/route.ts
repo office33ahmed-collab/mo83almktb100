@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
         ],
-        options: { temperature: 0.2, num_ctx: 2048, num_predict: 300 },
+        options: { temperature: 0.2, num_ctx: 8192, num_predict: 4096 },
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(480000),
