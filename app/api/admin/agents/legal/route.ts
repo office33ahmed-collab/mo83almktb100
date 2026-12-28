@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isValidAdminSession, SULTAN_COOKIE } from '@/lib/sultan-auth'
 
 export const runtime = 'nodejs'
-export const maxDuration = 240
+export const maxDuration = 600
 
 const SYSTEM_PROMPT = `أنت الوكيل القانوني المساعد في منصة سلطان التابعة لمكتب محاماة في المملكة العربية السعودية.
 مهمتك تحليل النصوص والمستندات التي يقدمها المدير العام، واستخراج الوقائع والطلبات والمسائل القانونية والمخاطر، واقتراح مسودات أولية باللغة العربية القانونية الواضحة.
@@ -75,14 +75,15 @@ export async function POST(request: NextRequest) {
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
         ],
-        options: { temperature: 0.2, num_ctx: 4096, num_predict: 600 },
+        options: { temperature: 0.2, num_ctx: 2048, num_predict: 300 },
       }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(180000),
+      signal: AbortSignal.timeout(480000),
     })
   } catch (error) {
-    console.error('Sultan Ollama connection error', error)
-    return NextResponse.json({ error: 'ollama_unavailable', detail: error instanceof Error ? error.message : String(error), endpoint: baseUrl }, { status: 503 })
+    console.error('Sultan Ollama generation request failed', error)
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+    return NextResponse.json({ error: timedOut ? 'ollama_timeout' : 'ollama_unavailable', detail: error instanceof Error ? error.message : String(error), endpoint: baseUrl }, { status: timedOut ? 504 : 503 })
   }
 
   if (!response.ok) {
