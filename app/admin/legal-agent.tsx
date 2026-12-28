@@ -32,7 +32,7 @@ export default function LegalAgent() {
       if (!response.ok) {
         const messages: Record<string, string> = {
           ollama_unavailable: `تعذر الاتصال بـ Ollama على العنوان ${data.endpoint || 'غير معروف'}. التفاصيل: ${data.detail || 'لا توجد تفاصيل إضافية'}`,
-          ollama_timeout: 'النموذج استغرق وقتاً أطول من المتوقع في توليد الإجابة. زدنا مهلة الانتظار وخفّضنا طول الإجابة لتناسب سرعة الجهاز؛ أعد المحاولة بعد تحديث المشروع.'
+          ollama_timeout: 'النموذج استغرق وقتاً أطول من المتوقع في توليد الإجابة. زدنا مهلة الانتظار وخفّضنا طول الإجابة لتناسب سرعة الجهاز؛ أعد المحاولة بعد تحديث المشروع.',
           ollama_provider_failed: 'وصلنا إلى Ollama لكن النموذج رفض الطلب أو تعذر تشغيله. راجع رسالة الخطأ أدناه.',
           ollama_model_missing: `النموذج المطلوب غير مثبت: ${data.model}. النماذج المثبتة حالياً: ${Array.isArray(data.installedModels) && data.installedModels.length ? data.installedModels.join('، ') : 'لا يوجد أي نموذج مثبت'}.`,
           unauthorized: 'انتهت جلسة الدخول. سجّل الدخول مجدداً.',
