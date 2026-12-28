@@ -4,7 +4,21 @@ export const SULTAN_COOKIE = 'sultan_admin_session'
 const SESSION_SECONDS = 60 * 60 * 8
 
 function secret() {
-  return process.env.SULTAN_SESSION_SECRET || ''
+  const configured = process.env.SULTAN_SESSION_SECRET || ''
+  if (configured.length >= 32) return configured
+
+  // Local development convenience only. Production must use a dedicated secret.
+  if (process.env.NODE_ENV !== 'production' && process.env.SULTAN_ADMIN_PASSWORD) {
+    return createHash('sha256')
+      .update('sultan-local-session:')
+      .update(process.env.SULTAN_ADMIN_PASSWORD)
+      .digest('hex')
+  }
+  return ''
+}
+
+export function isAdminAuthConfigured() {
+  return Boolean(process.env.SULTAN_ADMIN_PASSWORD) && Boolean(secret())
 }
 
 export function isAdminPasswordValid(password: string) {
@@ -17,7 +31,7 @@ export function isAdminPasswordValid(password: string) {
 
 export function createAdminSession() {
   const key = secret()
-  if (key.length < 32) throw new Error('SULTAN_SESSION_SECRET must be at least 32 characters')
+  if (!key) throw new Error('Sultan session secret is not configured')
   const expires = Math.floor(Date.now() / 1000) + SESSION_SECONDS
   const signature = createHmac('sha256', key).update(String(expires)).digest('base64url')
   return { value: `${expires}.${signature}`, maxAge: SESSION_SECONDS }
@@ -25,7 +39,7 @@ export function createAdminSession() {
 
 export function isValidAdminSession(value?: string) {
   const key = secret()
-  if (!value || key.length < 32) return false
+  if (!value || !key) return false
   const [expiresText, signature] = value.split('.')
   const expires = Number(expiresText)
   if (!Number.isSafeInteger(expires) || expires <= Math.floor(Date.now() / 1000) || !signature) return false
