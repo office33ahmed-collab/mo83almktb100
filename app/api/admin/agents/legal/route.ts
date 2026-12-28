@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isValidAdminSession, SULTAN_COOKIE } from '@/lib/sultan-auth'
 
 export const runtime = 'nodejs'
-export const maxDuration = 120
+export const maxDuration = 240
 
 const SYSTEM_PROMPT = `أنت الوكيل القانوني المساعد في منصة سلطان التابعة لمكتب محاماة في المملكة العربية السعودية.
 مهمتك تحليل النصوص والمستندات التي يقدمها المدير العام، واستخراج الوقائع والطلبات والمسائل القانونية والمخاطر، واقتراح مسودات أولية باللغة العربية القانونية الواضحة.
@@ -37,6 +37,31 @@ export async function POST(request: NextRequest) {
   const baseUrl = (process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/$/, '')
   const model = process.env.OLLAMA_MODEL || 'qwen2.5:7b'
 
+  // Check the local Ollama service and installed model before starting generation.
+  let installedModels: string[] = []
+  try {
+    const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!tagsResponse.ok) throw new Error(`Ollama tags returned ${tagsResponse.status}`)
+    const tags = await tagsResponse.json()
+    installedModels = Array.isArray(tags.models)
+      ? tags.models.map((item: { name?: string }) => item.name).filter((name: unknown): name is string => typeof name === 'string')
+      : []
+  } catch (error) {
+    console.error('Sultan Ollama health check failed', error)
+    return NextResponse.json({ error: 'ollama_unavailable' }, { status: 503 })
+  }
+
+  if (!installedModels.includes(model)) {
+    return NextResponse.json({
+      error: 'ollama_model_missing',
+      model,
+      installedModels,
+    }, { status: 503 })
+  }
+
   let response: Response
   try {
     response = await fetch(`${baseUrl}/api/chat`, {
@@ -45,14 +70,15 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         model,
         stream: false,
+        keep_alive: '10m',
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
         ],
-        options: { temperature: 0.2, num_ctx: 12000 },
+        options: { temperature: 0.2, num_ctx: 4096, num_predict: 600 },
       }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(110000),
+      signal: AbortSignal.timeout(180000),
     })
   } catch (error) {
     console.error('Sultan Ollama connection error', error)
@@ -62,7 +88,7 @@ export async function POST(request: NextRequest) {
   if (!response.ok) {
     const detail = await response.text()
     console.error('Sultan Ollama provider error', response.status, detail.slice(0, 1000))
-    return NextResponse.json({ error: 'ollama_provider_failed' }, { status: 502 })
+    return NextResponse.json({ error: 'ollama_provider_failed', detail: detail.slice(0, 500) }, { status: 502 })
   }
 
   const data = await response.json()
