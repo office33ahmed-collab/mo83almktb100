@@ -32,9 +32,11 @@ export default function LegalAgent() {
       if (!response.ok) {
         const messages: Record<string, string> = {
           ollama_unavailable: 'تعذر الاتصال بـ Ollama. تأكد أن Ollama يعمل على نفس الجهاز الذي يشغّل منصة سلطان.',
-          ollama_provider_failed: 'Ollama يعمل، لكن النموذج لم يستطع تنفيذ الطلب. تحقق من تثبيت النموذج.',
+          ollama_provider_failed: 'وصلنا إلى Ollama لكن النموذج رفض الطلب أو تعذر تشغيله. راجع رسالة الخطأ أدناه.',
+          ollama_model_missing: `النموذج المطلوب غير مثبت: ${data.model}. النماذج المثبتة حالياً: ${Array.isArray(data.installedModels) && data.installedModels.length ? data.installedModels.join('، ') : 'لا يوجد أي نموذج مثبت'}.`,
           unauthorized: 'انتهت جلسة الدخول. سجّل الدخول مجدداً.',
           invalid_content: 'أدخل نصاً لا يقل عن 20 حرفاً.',
+          empty_agent_response: 'انتهى النموذج دون إرجاع نتيجة. حاول مرة أخرى.'
         }
         throw new Error(messages[data.error] || 'تعذر تشغيل الوكيل القانوني.')
       }
