@@ -108,7 +108,7 @@ export default function LegalAgent() {
         const { value, done } = await reader.read()
         if (done) break
         pending += decoder.decode(value, { stream: true })
-        const lines = pending.split('\\n')
+        const lines = pending.split('\n')
         pending = lines.pop() || ''
         for (const line of lines) {
           if (!line.trim()) continue
