@@ -32,11 +32,13 @@ export default function LegalAgent() {
       const data = await response.json()
       if (!response.ok) {
         const messages: Record<string, string> = {
-          agent_not_configured: 'الوكيل غير مفعّل بعد: أضف مفتاح OpenAI في إعدادات Vercel لبيئة Preview.',
+          agent_not_configured: 'الوكيل غير مفعّل بعد: أضف مفتاح Gemini المجاني في إعدادات Vercel لبيئة Preview.',
           unauthorized: 'انتهت جلسة الدخول. سجّل الدخول مجدداً.',
           invalid_content: 'أدخل نصاً لا يقل عن 20 حرفاً أو أرفق ملف PDF.',
           invalid_file: 'الملف غير صالح. ارفع ملف PDF لا يتجاوز حجمه 4 ميجابايت.',
-          agent_provider_failed: 'تعذر على خدمة الذكاء الاصطناعي إكمال الطلب. حاول لاحقاً.',
+          agent_provider_failed: 'تعذر على Gemini إكمال الطلب. تحقق من المفتاح أو حاول لاحقاً.',
+          agent_rate_limited: 'وصلت إلى حد الاستخدام المجاني مؤقتاً. حاول بعد تجدد الحصة.',
+          agent_access_denied: 'مفتاح Gemini غير مخوّل لهذا المشروع أو النموذج.',
         }
         throw new Error(messages[data.error] || 'تعذر تشغيل الوكيل القانوني.')
       }
