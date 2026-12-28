@@ -95,20 +95,40 @@ export default function LegalAgent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ task, content }),
       })
-      const data = await response.json()
       if (!response.ok) {
-        const messages: Record<string, string> = {
-          ollama_unavailable: `تعذر الاتصال بـ Ollama على العنوان ${data.endpoint || 'غير معروف'}. التفاصيل: ${data.detail || 'لا توجد تفاصيل إضافية'}`,
-          ollama_timeout: 'النموذج استغرق وقتاً أطول من المتوقع في توليد الإجابة. زدنا مهلة الانتظار وخفّضنا طول الإجابة لتناسب سرعة الجهاز؛ أعد المحاولة بعد تحديث المشروع.',
-          ollama_provider_failed: 'وصلنا إلى Ollama لكن النموذج رفض الطلب أو تعذر تشغيله. راجع رسالة الخطأ أدناه.',
-          ollama_model_missing: `النموذج المطلوب غير مثبت: ${data.model}. النماذج المثبتة حالياً: ${Array.isArray(data.installedModels) && data.installedModels.length ? data.installedModels.join('، ') : 'لا يوجد أي نموذج مثبت'}.`,
-          unauthorized: 'انتهت جلسة الدخول. سجّل الدخول مجدداً.',
-          invalid_content: 'أدخل نصاً لا يقل عن 20 حرفاً.',
-          empty_agent_response: 'انتهى النموذج دون إرجاع نتيجة. حاول مرة أخرى.'
-        }
-        throw new Error(messages[data.error] || 'تعذر تشغيل الوكيل القانوني.')
+        const data = await response.json()
+        throw new Error(data.detail || data.error || 'تعذر تشغيل الوكيل القانوني.')
       }
-      setResult(data.result)
+      if (!response.body) throw new Error('المتصفح لم يدعم عرض النتيجة المتدفقة.')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let pending = ''
+      let received = ''
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        pending += decoder.decode(value, { stream: true })
+        const lines = pending.split('\\n')
+        pending = lines.pop() || ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          const item = JSON.parse(line)
+          if (item.error) throw new Error(item.detail || item.error)
+          if (typeof item.delta === 'string') {
+            received += item.delta
+            setResult(received)
+          }
+        }
+      }
+      if (pending.trim()) {
+        const item = JSON.parse(pending)
+        if (item.error) throw new Error(item.detail || item.error)
+        if (typeof item.delta === 'string') {
+          received += item.delta
+          setResult(received)
+        }
+      }
+      if (!received.trim()) throw new Error('انتهى النموذج دون إرجاع نتيجة.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع.')
     } finally { setLoading(false) }
