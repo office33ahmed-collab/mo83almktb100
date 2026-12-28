@@ -11,6 +11,7 @@ const tasks = [
   'تحليل الوقائع والمستندات',
   'استخراج الدفوع ونقاط القوة والضعف',
   'إعداد مسودة مذكرة قانونية',
+  'إعادة صياغة الاتفاقية كاملة باللغة العربية',
   'مراجعة عقد وتحديد المخاطر',
   'صياغة خطاب أو إنذار قانوني',
 ]
@@ -144,7 +145,7 @@ export default function LegalAgent() {
         <textarea value={content} onChange={e => setContent(e.target.value)} rows={11} maxLength={30000} placeholder="ألصق هنا وقائع القضية أو نص العقد أو المستند المراد تحليله..." className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-4 text-sm leading-7 outline-none focus:border-amber-400"/>
         <span className="mt-1 block text-left text-xs text-slate-400">{content.length.toLocaleString('en-US')} / 30,000</span>
       </label>
-      <p className="text-xs leading-6 text-slate-500">يمكنك رفع PDF أو لصق النص مباشرة. الملفات المصورة التي لا تحتوي على نص تحتاج إلى OCR، وسيتم توضيح ذلك بدلاً من اختلاق محتواها.</p>
+      <p className="text-xs leading-6 text-slate-500">لترجمة أو إعادة صياغة العقد كاملاً، اختر «إعادة صياغة الاتفاقية كاملة باللغة العربية» من نوع المهمة. سيحافظ الوكيل على ترتيب البنود وأرقامها دون تحويلها إلى ملخص.</p>
       <button onClick={run} disabled={loading || content.trim().length < 20} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#172337] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">
         {loading ? <><LoaderCircle size={17} className="animate-spin"/> يجري التحليل...</> : <><Bot size={17}/> تشغيل الوكيل القانوني</>}
       </button>
