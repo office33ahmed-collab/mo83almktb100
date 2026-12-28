@@ -22,25 +22,52 @@ export async function POST(request: NextRequest) {
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'agent_not_configured' }, { status: 503 })
 
-  let body: unknown
-  try { body = await request.json() } catch { return NextResponse.json({ error: 'invalid_json' }, { status: 400 }) }
-  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
-  const input = body as Record<string, unknown>
-  const task = typeof input.task === 'string' ? input.task.trim() : ''
-  const content = typeof input.content === 'string' ? input.content.trim() : ''
-  if (!task || task.length > 120) return NextResponse.json({ error: 'invalid_task' }, { status: 400 })
-  if (content.length < 20 || content.length > 30000) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
+  let form: FormData
+  try { form = await request.formData() } catch {
+    return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
+  }
+  const taskValue = form.get('task')
+  const contentValue = form.get('content')
+  const fileValue = form.get('file')
+  const task = typeof taskValue === 'string' ? taskValue.trim() : ''
+  const content = typeof contentValue === 'string' ? contentValue.trim() : ''
+  const file = fileValue instanceof File && fileValue.size > 0 ? fileValue : null
 
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+  if (!task || task.length > 120) return NextResponse.json({ error: 'invalid_task' }, { status: 400 })
+  if (content.length > 30000) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
+  if (content.length < 20 && !file) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
+
+  let fileContent: { type: 'input_file'; filename: string; file_data: string } | null = null
+  if (file) {
+    const validName = file.name.toLowerCase().endsWith('.pdf')
+    const validType = file.type === 'application/pdf'
+    if ((!validName && !validType) || file.size > 4 * 1024 * 1024) {
+      return NextResponse.json({ error: 'invalid_file' }, { status: 400 })
+    }
+    const bytes = Buffer.from(await file.arrayBuffer())
+    if (bytes.subarray(0, 5).toString() !== '%PDF-') {
+      return NextResponse.json({ error: 'invalid_file' }, { status: 400 })
+    }
+    fileContent = {
+      type: 'input_file',
+      filename: file.name,
+      file_data: `data:application/pdf;base64,${bytes.toString('base64')}`,
+    }
+  }
+
+  const userContent: Array<Record<string, string>> = [
+    { type: 'input_text', text: `المطلوب: ${task}\\n\\nالنص أو الوقائع المقدمة:\\n${content || 'يرجى تحليل ملف PDF المرفق واستخراج محتواه ووقائعه.'}\\n\\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
+  ]
+  if (fileContent) userContent.push(fileContent)
+
+  const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: process.env.SULTAN_LEGAL_MODEL || 'gpt-4.1-mini',
+      instructions: SYSTEM_PROMPT,
+      input: [{ role: 'user', content: userContent }],
       temperature: 0.2,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: `المطلوب: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
-      ],
     }),
     cache: 'no-store',
   })
@@ -50,7 +77,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'agent_provider_failed' }, { status: 502 })
   }
   const data = await response.json()
-  const result = data.choices?.[0]?.message?.content
+  const result = typeof data.output_text === 'string'
+    ? data.output_text
+    : (data.output || []).flatMap((item: { content?: Array<{ type?: string; text?: string }> }) => item.content || [])
+        .filter((item: { type?: string }) => item.type === 'output_text')
+        .map((item: { text?: string }) => item.text || '').join('\\n')
   if (typeof result !== 'string' || !result.trim()) {
     return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
   }
