@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminSession, isAdminPasswordValid, SULTAN_COOKIE } from '@/lib/sultan-auth'
+import { createAdminSession, isAdminAuthConfigured, isAdminPasswordValid, SULTAN_COOKIE } from '@/lib/sultan-auth'
 
 export const runtime = 'nodejs'
 
@@ -11,8 +11,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'طلب غير صالح' }, { status: 400 })
   }
 
-  if (!process.env.SULTAN_ADMIN_PASSWORD || (process.env.SULTAN_SESSION_SECRET || '').length < 32) {
-    return NextResponse.json({ error: 'لم يكتمل إعداد الدخول الآمن في Vercel بعد.' }, { status: 503 })
+  if (!isAdminAuthConfigured()) {
+    return NextResponse.json({ error: 'إعداد كلمة مرور سلطان غير مكتمل. تحقق من ملف .env.local محلياً أو متغيرات Vercel عند النشر.' }, { status: 503 })
   }
 
   if (!isAdminPasswordValid(body.password || '')) {
