@@ -70,69 +70,74 @@ export async function POST(request: NextRequest) {
     chunks.push(content.slice(offset, offset + chunkSize))
   }
 
-  const results: string[] = []
-  for (let index = 0; index < chunks.length; index++) {
-    let response: Response
-    try {
-      response = await fetch(`${baseUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          stream: false,
-          keep_alive: '10m',
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: `المهمة المطلوبة: ${task}
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const encoder = new TextEncoder()
+      const send = (value: unknown) => controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'))
+      try {
+        for (let index = 0; index < chunks.length; index++) {
+          const response = await fetch(`${baseUrl}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              stream: true,
+              keep_alive: '10m',
+              messages: [
+                { role: 'system', content: SYSTEM_PROMPT },
+                { role: 'user', content: `المهمة المطلوبة: ${task}
 
-هذه هي القطعة ${index + 1} من ${chunks.length} من المستند الأصلي، ويجب معالجة جميع القطع بالترتيب.
-تعليمات مهمة: ${task.includes('إعادة صياغة') || task.includes('ترجمة') ? 'هذه مهمة إعادة صياغة كاملة وليست تلخيصاً. أعد كتابة جميع الجمل والبنود الواردة في هذه القطعة دون حذف أو اختصار، وحافظ على ترتيبها وأرقامها وأسماء الأطراف والمبالغ والتواريخ. لا تضف بنوداً غير موجودة.' : chunks.length > 1 ? 'عالج هذه القطعة وحدها ولا تحاول تلخيص المستند كله. حافظ على أرقام البنود وترتيبها ولا تكتب خاتمة عامة قبل القطعة الأخيرة.' : 'عالج النص كاملاً ولا تسقط أي جزء.'}
+هذه القطعة ${index + 1} من ${chunks.length} من المستند الأصلي.
+تعليمات مهمة: ${task.includes('إعادة صياغة') || task.includes('ترجمة') ? 'أعد صياغة جميع الجمل والبنود دون حذف أو اختصار، وحافظ على ترتيبها وأرقامها وأسماء الأطراف والمبالغ والتواريخ. لا تضف بنوداً غير موجودة.' : 'حلل هذه القطعة بعناية ولا تخترع وقائع أو معلومات.'}
 
 النص:
 ${chunks[index]}` },
-          ],
-          options: { temperature: 0.2, num_ctx: 8192, num_predict: 4096 },
-        }),
-        cache: 'no-store',
-        signal: AbortSignal.timeout(480000),
-      })
-    } catch (error) {
-      console.error(`Sultan Ollama generation failed on document part ${index + 1}/${chunks.length}`, error)
-      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
-      return NextResponse.json({
-        error: timedOut ? 'ollama_timeout' : 'ollama_unavailable',
-        detail: error instanceof Error ? error.message : String(error),
-        endpoint: baseUrl,
-        failedPart: index + 1,
-        totalParts: chunks.length,
-      }, { status: timedOut ? 504 : 503 })
-    }
-
-    if (!response.ok) {
-      const detail = await response.text()
-      console.error('Sultan Ollama provider error', response.status, detail.slice(0, 1000))
-      return NextResponse.json({
-        error: 'ollama_provider_failed',
-        detail: detail.slice(0, 500),
-        failedPart: index + 1,
-        totalParts: chunks.length,
-      }, { status: 502 })
-    }
-
-    const data = await response.json()
-    const partResult = typeof data.message?.content === 'string' ? data.message.content.trim() : ''
-    if (!partResult) {
-      return NextResponse.json({
-        error: 'empty_agent_response',
-        failedPart: index + 1,
-        totalParts: chunks.length,
-      }, { status: 502 })
-    }
-    results.push(partResult)
-  }
-
-  const result = results.join(chunks.length > 1 ? '\n\n---\n\n' : '\n\n')
-  if (!result.trim()) return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
-
-  return NextResponse.json({ result, model: data.model || model }, { headers: { 'Cache-Control': 'no-store' } })
+              ],
+              options: { temperature: 0.2, num_ctx: 8192, num_predict: 4096 },
+            }),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(480000),
+          })
+          if (!response.ok || !response.body) {
+            const detail = await response.text()
+            send({ error: 'ollama_provider_failed', detail: detail.slice(0, 500), failedPart: index + 1, totalParts: chunks.length })
+            controller.close()
+            return
+          }
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          let pending = ''
+          while (true) {
+            const { value, done } = await reader.read()
+            if (done) break
+            pending += decoder.decode(value, { stream: true })
+            const lines = pending.split('\n')
+            pending = lines.pop() || ''
+            for (const line of lines) {
+              if (!line.trim()) continue
+              const item = JSON.parse(line)
+              const delta = item.message?.content
+              if (typeof delta === 'string' && delta) send({ delta })
+              if (item.error) throw new Error(item.error)
+            }
+          }
+          if (pending.trim()) {
+            const item = JSON.parse(pending)
+            const delta = item.message?.content
+            if (typeof delta === 'string' && delta) send({ delta })
+            if (item.error) throw new Error(item.error)
+          }
+        }
+        send({ done: true })
+      } catch (error) {
+        console.error('Sultan Ollama streaming failed', error)
+        send({ error: 'ollama_stream_failed', detail: error instanceof Error ? error.message : String(error) })
+      } finally {
+        controller.close()
+      }
+    },
+  })
+  return new Response(stream, {
+    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' },
+  })
 }
