@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       : []
   } catch (error) {
     console.error('Sultan Ollama health check failed', error)
-    return NextResponse.json({ error: 'ollama_unavailable' }, { status: 503 })
+    return NextResponse.json({ error: 'ollama_unavailable', detail: error instanceof Error ? error.message : String(error), endpoint: baseUrl }, { status: 503 })
   }
 
   if (!installedModels.includes(model)) {
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error('Sultan Ollama connection error', error)
-    return NextResponse.json({ error: 'ollama_unavailable' }, { status: 503 })
+    return NextResponse.json({ error: 'ollama_unavailable', detail: error instanceof Error ? error.message : String(error), endpoint: baseUrl }, { status: 503 })
   }
 
   if (!response.ok) {
