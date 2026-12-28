@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   if (!isValidAdminSession(request.cookies.get(SULTAN_COOKIE)?.value)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'agent_not_configured' }, { status: 503 })
 
   let form: FormData
@@ -37,7 +37,9 @@ export async function POST(request: NextRequest) {
   if (content.length > 30000) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
   if (content.length < 20 && !file) return NextResponse.json({ error: 'invalid_content' }, { status: 400 })
 
-  let fileContent: { type: 'input_file'; filename: string; file_data: string } | null = null
+  const parts: Array<Record<string, unknown>> = [{
+    text: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content || 'يرجى تحليل ملف PDF المرفق واستخراج محتواه ووقائعه.'}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.`
+  }]
   if (file) {
     const validName = file.name.toLowerCase().endsWith('.pdf')
     const validType = file.type === 'application/pdf'
@@ -48,42 +50,37 @@ export async function POST(request: NextRequest) {
     if (bytes.subarray(0, 5).toString() !== '%PDF-') {
       return NextResponse.json({ error: 'invalid_file' }, { status: 400 })
     }
-    fileContent = {
-      type: 'input_file',
-      filename: file.name,
-      file_data: `data:application/pdf;base64,${bytes.toString('base64')}`,
-    }
+    parts.push({ inline_data: { mime_type: 'application/pdf', data: bytes.toString('base64') } })
   }
 
-  const userContent: Array<Record<string, string>> = [
-    { type: 'input_text', text: `المطلوب: ${task}\\n\\nالنص أو الوقائع المقدمة:\\n${content || 'يرجى تحليل ملف PDF المرفق واستخراج محتواه ووقائعه.'}\\n\\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
-  ]
-  if (fileContent) userContent.push(fileContent)
-
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: process.env.SULTAN_LEGAL_MODEL || 'gpt-4.1-mini',
-      instructions: SYSTEM_PROMPT,
-      input: [{ role: 'user', content: userContent }],
-      temperature: 0.2,
-    }),
-    cache: 'no-store',
-  })
-  if (!response.ok) {
-    const detail = await response.text()
-    console.error('Sultan legal agent provider error', response.status, detail.slice(0, 1000))
+  let response: Response
+  try {
+    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.SULTAN_LEGAL_MODEL || 'gemini-3.8-flash'}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
+      }),
+      cache: 'no-store',
+    })
+  } catch (error) {
+    console.error('Sultan Gemini connection error', error)
     return NextResponse.json({ error: 'agent_provider_failed' }, { status: 502 })
   }
+  if (!response.ok) {
+    const detail = await response.text()
+    console.error('Sultan Gemini provider error', response.status, detail.slice(0, 1000))
+    const code = response.status === 429 ? 'agent_rate_limited' : response.status === 403 ? 'agent_access_denied' : 'agent_provider_failed'
+    return NextResponse.json({ error: code }, { status: 502 })
+  }
   const data = await response.json()
-  const result = typeof data.output_text === 'string'
-    ? data.output_text
-    : (data.output || []).flatMap((item: { content?: Array<{ type?: string; text?: string }> }) => item.content || [])
-        .filter((item: { type?: string }) => item.type === 'output_text')
-        .map((item: { text?: string }) => item.text || '').join('\\n')
-  if (typeof result !== 'string' || !result.trim()) {
+  const result = (data.candidates?.[0]?.content?.parts || [])
+    .map((part: { text?: string }) => part.text || '')
+    .join('\n')
+  if (!result.trim()) {
     return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
   }
-  return NextResponse.json({ result, model: data.model }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ result, model: data.modelVersion || process.env.SULTAN_LEGAL_MODEL || 'gemini-3.8-flash' }, { headers: { 'Cache-Control': 'no-store' } })
 }
