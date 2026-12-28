@@ -101,7 +101,6 @@ ${chunks[index]}` },
           if (!response.ok || !response.body) {
             const detail = await response.text()
             send({ error: 'ollama_provider_failed', detail: detail.slice(0, 500), failedPart: index + 1, totalParts: chunks.length })
-            controller.close()
             return
           }
           const reader = response.body.getReader()
