@@ -62,38 +62,76 @@ export async function POST(request: NextRequest) {
     }, { status: 503 })
   }
 
-  let response: Response
-  try {
-    response = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        keep_alive: '10m',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: `المهمة المطلوبة: ${task}\n\nالنص أو الوقائع المقدمة:\n${content}\n\nقدّم نتيجة منظمة، واذكر المعلومات الناقصة والتحفظات اللازمة.` },
-        ],
-        options: { temperature: 0.2, num_ctx: 8192, num_predict: 4096 },
-      }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(480000),
-    })
-  } catch (error) {
-    console.error('Sultan Ollama generation request failed', error)
-    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
-    return NextResponse.json({ error: timedOut ? 'ollama_timeout' : 'ollama_unavailable', detail: error instanceof Error ? error.message : String(error), endpoint: baseUrl }, { status: timedOut ? 504 : 503 })
+  // Process long documents in ordered sections so the model does not silently truncate
+  // the input or spend its entire output budget on the first pages.
+  const chunkSize = 5200
+  const chunks: string[] = []
+  for (let offset = 0; offset < content.length; offset += chunkSize) {
+    chunks.push(content.slice(offset, offset + chunkSize))
   }
 
-  if (!response.ok) {
-    const detail = await response.text()
-    console.error('Sultan Ollama provider error', response.status, detail.slice(0, 1000))
-    return NextResponse.json({ error: 'ollama_provider_failed', detail: detail.slice(0, 500) }, { status: 502 })
+  const results: string[] = []
+  for (let index = 0; index < chunks.length; index++) {
+    let response: Response
+    try {
+      response = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          keep_alive: '10m',
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: `المهمة المطلوبة: ${task}
+
+هذه هي القطعة ${index + 1} من ${chunks.length} من المستند الأصلي، ويجب معالجة جميع القطع بالترتيب.
+تعليمات مهمة: ${chunks.length > 1 ? 'عالج هذه القطعة وحدها ولا تحاول تلخيص المستند كله. إذا كانت المهمة إعادة صياغة أو ترجمة، فأعد صياغة كل النص الموجود في هذه القطعة دون إسقاط فقرات أو بنود، وحافظ على أرقام البنود وترتيبها. لا تكتب خاتمة عامة قبل القطعة الأخيرة.' : 'عالج النص كاملاً ولا تسقط أي جزء.'}
+
+النص:
+${chunks[index]}` },
+          ],
+          options: { temperature: 0.2, num_ctx: 8192, num_predict: 4096 },
+        }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(480000),
+      })
+    } catch (error) {
+      console.error(`Sultan Ollama generation failed on document part ${index + 1}/${chunks.length}`, error)
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+      return NextResponse.json({
+        error: timedOut ? 'ollama_timeout' : 'ollama_unavailable',
+        detail: error instanceof Error ? error.message : String(error),
+        endpoint: baseUrl,
+        failedPart: index + 1,
+        totalParts: chunks.length,
+      }, { status: timedOut ? 504 : 503 })
+    }
+
+    if (!response.ok) {
+      const detail = await response.text()
+      console.error('Sultan Ollama provider error', response.status, detail.slice(0, 1000))
+      return NextResponse.json({
+        error: 'ollama_provider_failed',
+        detail: detail.slice(0, 500),
+        failedPart: index + 1,
+        totalParts: chunks.length,
+      }, { status: 502 })
+    }
+
+    const data = await response.json()
+    const partResult = typeof data.message?.content === 'string' ? data.message.content.trim() : ''
+    if (!partResult) {
+      return NextResponse.json({
+        error: 'empty_agent_response',
+        failedPart: index + 1,
+        totalParts: chunks.length,
+      }, { status: 502 })
+    }
+    results.push(partResult)
   }
 
-  const data = await response.json()
-  const result = typeof data.message?.content === 'string' ? data.message.content : ''
+  const result = results.join(chunks.length > 1 ? '\n\n---\n\n' : '\n\n')
   if (!result.trim()) return NextResponse.json({ error: 'empty_agent_response' }, { status: 502 })
 
   return NextResponse.json({ result, model: data.model || model }, { headers: { 'Cache-Control': 'no-store' } })
